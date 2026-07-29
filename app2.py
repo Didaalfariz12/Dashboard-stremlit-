@@ -2,7 +2,7 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, precision_score, recall_score, f1_score
 from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.svm import SVC
@@ -134,6 +134,29 @@ def make_report(y_true, y_pred):
     report_df = pd.DataFrame(report).T.reset_index().rename(columns={"index": "kelas/metrik"})
     return report_df
 
+def calculate_metrics(y_true, y_pred):
+    return {
+        "Accuracy": accuracy_score(y_true, y_pred),
+        "Precision": precision_score(
+            y_true,
+            y_pred,
+            average="weighted",
+            zero_division=0
+        ),
+        "Recall": recall_score(
+            y_true,
+            y_pred,
+            average="weighted",
+            zero_division=0
+        ),
+        "F1 Score": f1_score(
+            y_true,
+            y_pred,
+            average="weighted",
+            zero_division=0
+        )
+    }
+
 
 def show_comment_card(row, selected_model):
     pred_col = "prediksi_svm" if selected_model == "SVM" else "prediksi_nb"
@@ -227,7 +250,7 @@ pred_col = "prediksi_svm" if selected_model == "SVM" else "prediksi_nb"
 
 menu = st.sidebar.radio(
     "Menu",
-    ["Dashboard", "Tabel Komentar", "Contoh Komentar", "Evaluasi Model", "Prediksi Komentar Baru"]
+    ["Dashboard Perbandingan Model","Dashboard Tiap Model", "Tabel Komentar", "Contoh Komentar", "Evaluasi Model"]
 )
 
 # =========================
@@ -250,10 +273,242 @@ if search_keyword.strip():
         filtered_df["komentar"].astype(str).str.contains(search_keyword, case=False, na=False)
     ]
 
+# ============================================
+# MENU : DASBHBOARD PERBANDINGAN MODEL
+# ============================================
+
+if menu == "Dashboard Perbandingan Model":
+
+    st.markdown("## 📊 Perbandingan Model Klasifikasi")
+    st.caption("Support Vector Machine (SVM) vs Multinomial Naive Bayes")
+
+    if "label_aktual" not in df.columns:
+        st.warning("Menu ini membutuhkan kolom label aktual.")
+        st.stop()
+
+    svm_metrics = calculate_metrics(
+        df["label_aktual"],
+        df["prediksi_svm"]
+    )
+
+    nb_metrics = calculate_metrics(
+        df["label_aktual"],
+        df["prediksi_nb"]
+    )
+
+    selisih = (svm_metrics["Accuracy"]-nb_metrics["Accuracy"])*100
+
+    c1,c2,c3,c4 = st.columns(4)
+
+    c1.metric(
+        "Total Data",
+        len(df)
+    )
+
+    c2.metric(
+        "Accuracy SVM",
+        f"{svm_metrics['Accuracy']*100:.2f}%"
+    )
+
+    c3.metric(
+        "Accuracy NB",
+        f"{nb_metrics['Accuracy']*100:.2f}%"
+    )
+
+    c4.metric(
+        "Selisih",
+        f"{selisih:.2f}%"
+    )
+
+    st.divider()
+
+    st.subheader("Perbandingan Metrik")
+
+    compare = pd.DataFrame({
+        "Metrik":[
+            "Accuracy",
+            "Precision",
+            "Recall",
+            "F1 Score"
+        ],
+
+        "Support Vector Machine":[
+            svm_metrics["Accuracy"],
+            svm_metrics["Precision"],
+            svm_metrics["Recall"],
+            svm_metrics["F1 Score"]
+        ],
+
+        "Naive Bayes":[
+            nb_metrics["Accuracy"],
+            nb_metrics["Precision"],
+            nb_metrics["Recall"],
+            nb_metrics["F1 Score"]
+        ]
+    })
+
+    compare["Support Vector Machine"] = (
+        compare["Support Vector Machine"]*100
+    ).round(2)
+
+    compare["Naive Bayes"] = (
+        compare["Naive Bayes"]*100
+    ).round(2)
+
+    st.dataframe(compare,use_container_width=True)
+
+    st.subheader("Grafik Perbandingan")
+
+    chart = compare.melt(
+        id_vars="Metrik",
+        var_name="Model",
+        value_name="Nilai"
+    )
+
+    fig = px.bar(
+        chart,
+        x="Metrik",
+        y="Nilai",
+        color="Model",
+        barmode="group",
+        text_auto=".2f"
+    )
+
+    fig.update_layout(
+        yaxis_title="Persentase (%)",
+        legend_title="Model"
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True
+    )
+
+    st.subheader("Confusion Matrix")
+
+    kiri,kanan = st.columns(2)
+
+    with kiri:
+
+        cm = confusion_matrix(
+            df["label_aktual"],
+            df["prediksi_svm"]
+        )
+
+        fig = px.imshow(
+            cm,
+            text_auto=True,
+            color_continuous_scale="Blues",
+            title="Support Vector Machine"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+    with kanan:
+
+        cm = confusion_matrix(
+            df["label_aktual"],
+            df["prediksi_nb"]
+        )
+
+        fig = px.imshow(
+            cm,
+            text_auto=True,
+            color_continuous_scale="Reds",
+            title="Naive Bayes"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+        st.subheader("Distribusi Prediksi Sentimen")
+
+    kiri,kanan = st.columns(2)
+
+    with kiri:
+
+        svm_count = (
+            df["prediksi_svm"]
+            .value_counts()
+            .reset_index()
+        )
+
+        svm_count.columns=["Sentimen","Jumlah"]
+
+        fig = px.pie(
+            svm_count,
+            names="Sentimen",
+            values="Jumlah",
+            hole=.45,
+            title="Distribusi SVM"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+    with kanan:
+
+        nb_count = (
+            df["prediksi_nb"]
+            .value_counts()
+            .reset_index()
+        )
+
+        nb_count.columns=["Sentimen","Jumlah"]
+
+        fig = px.pie(
+            nb_count,
+            names="Sentimen",
+            values="Jumlah",
+            hole=.45,
+            title="Distribusi Naive Bayes"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+        st.divider()
+
+    if svm_metrics["Accuracy"] > nb_metrics["Accuracy"]:
+
+        model_terbaik = "Support Vector Machine (SVM)"
+        warna = "🟢"
+
+    else:
+
+        model_terbaik = "Multinomial Naive Bayes"
+        warna = "🔵"
+
+    st.success(
+        f"""
+### 🏆 Kesimpulan Perbandingan
+
+Berdasarkan hasil evaluasi model, **{model_terbaik}**
+menunjukkan performa terbaik.
+
+- Accuracy SVM : **{svm_metrics['Accuracy']*100:.2f}%**
+- Accuracy Naive Bayes : **{nb_metrics['Accuracy']*100:.2f}%**
+- Selisih Accuracy : **{selisih:.2f}%**
+
+{warna} Model yang direkomendasikan untuk penelitian ini adalah
+**{model_terbaik}**, karena memperoleh nilai Accuracy, Precision,
+Recall, dan F1-Score yang lebih baik dibandingkan model lainnya.
+"""
+    )
+
 # =========================
-# MENU: DASHBOARD
+# MENU: DASHBOARD TIAP MODEL
 # =========================
-if menu == "Dashboard":
+elif menu == "Dashboard Tiap Model":
     total_data = len(filtered_df)
     positive_count = (filtered_df[pred_col].astype(str).str.lower() == "positive").sum()
     negative_count = (filtered_df[pred_col].astype(str).str.lower() == "negative").sum()
